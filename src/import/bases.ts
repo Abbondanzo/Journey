@@ -50,6 +50,8 @@ export interface HomePeriod {
   to: string;
   /** The move happened somewhere in a stretch with a leg missing; `from` is the middle of it. */
   approxFrom?: boolean;
+  /** You told us this one (Settings → Where you lived). */
+  known?: boolean;
 }
 
 /** "I lived in Austin from June to November 2021": fixed points for the timeline. */
@@ -129,6 +131,9 @@ interface Stretch {
   end: number;
   startDate: string;
   endDate: string;
+  /** Where the journey into this stretch came from, and where the one out of it goes. */
+  cameFrom?: Place;
+  goingTo?: Place;
 }
 
 function hotelNights(stays: StayCandidate[], p: Place, from: string, to: string) {
@@ -153,17 +158,17 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
   const first = journeys[0];
   const last = journeys[journeys.length - 1];
   const stretches: Stretch[] = [
-    { at: first.from, next: first.from, nights: EDGE_NIGHTS, start: -Infinity, end: first.depart, startDate: addDays(first.departDate, -EDGE_NIGHTS), endDate: first.departDate },
+    { at: first.from, next: first.from, nights: EDGE_NIGHTS, start: -Infinity, end: first.depart, startDate: addDays(first.departDate, -EDGE_NIGHTS), endDate: first.departDate, goingTo: first.to },
   ];
   for (let k = 1; k < journeys.length; k++) {
     const a = journeys[k - 1];
     const b = journeys[k];
-    stretches.push({ at: a.to, next: b.from, nights: Math.max(0, daysBetween(a.arriveDate, b.departDate)), start: a.arrive, end: b.depart, startDate: a.arriveDate, endDate: b.departDate });
+    stretches.push({ at: a.to, next: b.from, nights: Math.max(0, daysBetween(a.arriveDate, b.departDate)), start: a.arrive, end: b.depart, startDate: a.arriveDate, endDate: b.departDate, cameFrom: a.from, goingTo: b.to });
   }
   // You probably end your history at home, but only if it's somewhere you've set off from before:
   // a last flight to somewhere new is as likely a trip still under way (flown out, not back yet).
   const leftFromBefore = journeys.some((j) => sameMetro(j.from, last.to));
-  stretches.push({ at: last.to, next: last.to, nights: leftFromBefore ? EDGE_NIGHTS : 0, start: last.arrive, end: Infinity, startDate: last.arriveDate, endDate: addDays(last.arriveDate, EDGE_NIGHTS) });
+  stretches.push({ at: last.to, next: last.to, nights: leftFromBefore ? EDGE_NIGHTS : 0, start: last.arrive, end: Infinity, startDate: last.arriveDate, endDate: addDays(last.arriveDate, EDGE_NIGHTS), cameFrom: last.from });
 
   // Candidate bases: every metro you've been in, plus what you told us.
   const places: Place[] = [];
@@ -184,12 +189,20 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
     return journeys.filter((j) => Math.abs(j.depart - mid) <= YEAR && sameMetro(j.from, p)).length;
   };
 
+  // People give whole months ("Jan–Jun 2018") for moves that happened mid-month. When a flight in the
+  // first month goes there, or one in the last month leaves from there, that flight is the move, and
+  // the days on the wrong side of it aren't held to what they said.
+  // It only counts as the move if the other end looks like a home too (you set off from it more than once
+  // that year); a flight home from a trip to Austin is just that.
+  const homeish = (p: Place, s: Stretch) => homeness(p, s) >= 2;
+  const applies = (s: Stretch) => (k: KnownBase) => !(movingIn(s, k) && homeish(s.next, s)) && !(movingOut(s, k) && homeish(s.at, s));
   const cost = (s: Stretch, c: Place): number => {
+    const firm = known.filter(applies(s));
     // Where you said you lived when this stretch ends (that's where the next trip sets off from) is fixed;
     // failing that, anywhere you said you lived during it is allowed.
-    const atEnd = known.find((k) => k.from <= s.endDate && s.endDate <= k.to);
+    const atEnd = firm.find((k) => k.from <= s.endDate && s.endDate <= k.to);
     if (atEnd && Number.isFinite(s.end)) return sameMetro(atEnd.place, c) ? 0 : 1e6;
-    const fixed = known.filter((k) => k.from <= s.endDate && s.startDate <= k.to);
+    const fixed = firm.filter((k) => k.from <= s.endDate && s.startDate <= k.to);
     if (fixed.length) return fixed.some((k) => sameMetro(k.place, c)) ? 0 : 1e6;
     const atHere = sameMetro(c, s.at);
     const atNext = sameMetro(c, s.next);
@@ -253,7 +266,10 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
           e.n++;
           counts.set(k, e);
         }
-    return [...counts.values()].sort((a, b) => b.n - a.n || (a.p.iata ?? '').localeCompare(b.p.iata ?? ''))[0]?.p ?? places[idx];
+    const airport = [...counts.values()].sort((a, b) => b.n - a.n || (a.p.iata ?? '').localeCompare(b.p.iata ?? ''))[0]?.p ?? places[idx];
+    // Named as you named it: living in San Jose and flying from SFO is "San Jose", by way of SFO.
+    const told = known.find((k) => sameMetro(k.place, airport));
+    return told && told.place.city !== airport.city ? { ...airport, city: told.place.city } : airport;
   };
   const shownCache = new Map<number, Place>();
   const baseOf = (i: number) => {
@@ -294,6 +310,19 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
   };
 }
 
+const isMonthStart = (d: string) => d.endsWith('-01');
+const isMonthEnd = (d: string) => addDays(d, 1).endsWith('-01');
+const sameMonth = (a: string, b: string) => a.slice(0, 7) === b.slice(0, 7);
+
+/** The stretch before flying in to a place you said you lived from (that month). */
+function movingIn(s: Stretch, k: KnownBase) {
+  return isMonthStart(k.from) && sameMonth(s.endDate, k.from) && !!s.goingTo && sameMetro(s.goingTo, k.place) && !sameMetro(s.next, k.place);
+}
+/** The stretch after flying out of a place you said you lived until (that month). */
+function movingOut(s: Stretch, k: KnownBase) {
+  return isMonthEnd(k.to) && sameMonth(s.startDate, k.to) && !!s.cameFrom && sameMetro(s.cameFrom, k.place) && !sameMetro(s.at, k.place);
+}
+
 /** What you told us wins over what was worked out, for the dates you gave. */
 export function withKnown(periods: HomePeriod[], known: KnownBase[]): HomePeriod[] {
   if (!known.length) return periods;
@@ -307,13 +336,27 @@ export function withKnown(periods: HomePeriod[], known: KnownBase[]): HomePeriod
         if (p.to > k.to) next.push({ ...p, from: addDays(k.to, 1), approxFrom: undefined });
       }
     }
-    next.push({ place: k.place, from: k.from, to: k.to });
+    next.push({ place: k.place, from: k.from, to: k.to, known: true });
     out = next.sort((a, b) => a.from.localeCompare(b.from));
   }
   const merged: HomePeriod[] = [];
-  for (const p of out) {
+  let handOn: string | undefined;
+  for (let p of out) {
     const prev = merged[merged.length - 1];
-    if (prev && sameMetro(prev.place, p.place)) prev.to = p.to > prev.to ? p.to : prev.to;
+    // You said when you left: a guess that you stayed on there afterwards goes to wherever came next.
+    if (prev?.known && !p.known && p.from > prev.to && sameMetro(prev.place, p.place)) {
+      handOn ??= addDays(prev.to, 1);
+      continue;
+    }
+    if (handOn) {
+      p = { ...p, from: handOn < p.from ? handOn : p.from, approxFrom: !p.known || undefined };
+      handOn = undefined;
+    }
+    if (prev && sameMetro(prev.place, p.place)) {
+      prev.to = p.to > prev.to ? p.to : prev.to;
+      // Same metro: call it what you called it ("San Jose", not the airport's "San Francisco").
+      if (p.known && !prev.known) Object.assign(prev, { place: p.place, known: true });
+    }
     else if (p.from < p.to || !prev) merged.push(p);
   }
   return merged;

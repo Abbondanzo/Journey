@@ -26,6 +26,7 @@ const NAV: { to: string; label: string; icon: IconName; match: (p: string) => bo
   { to: '/', label: 'Atlas', icon: 'atlas', match: (p) => p === '/' },
   { to: '/trails', label: 'Trails', icon: 'trails', match: (p) => p === '/trails' || p.startsWith('/trail/') },
   { to: '/patches', label: 'Patches', icon: 'patches', match: (p) => p === '/patches' },
+  { to: '/subway', label: 'Subway', icon: 'subway', match: (p) => p === '/subway' },
   { to: '/import', label: 'Import', icon: 'calendar', match: (p) => p === '/import' },
   { to: '/settings', label: 'Settings', icon: 'settings', match: (p) => p === '/settings' },
 ];

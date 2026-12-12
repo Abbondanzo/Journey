@@ -30,6 +30,14 @@ export const ICON_PATHS = {
       {p('M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z')}
     </>
   ),
+  subway: (
+    <>
+      <rect x="5" y="3" width="14" height="14" rx="4" />
+      {p('M5 10h14M8.5 21l2-4M15.5 21l-2-4')}
+      <circle cx="9" cy="13.5" r="0.8" />
+      <circle cx="15" cy="13.5" r="0.8" />
+    </>
+  ),
   pin: (
     <>
       {p('M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z')}
@@ -183,7 +191,7 @@ export function PatchBadge({ patch, size = 56, rotate = 0 }: { patch: PatchData;
   );
 }
 
-export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 'settings' }) {
+export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 'subway' | 'settings' }) {
   const tab = (key: typeof active, label: string, to: string, icon: IconName) => (
     <a href={href(to)} aria-current={key === active ? 'page' : undefined}>
       <Icon name={icon} size={22} stroke={1.9} />
@@ -200,7 +208,7 @@ export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 's
         </span>
       </a>
       {tab('patches', 'Patches', '/patches', 'patches')}
-      {tab('settings', 'Settings', '/settings', 'settings')}
+      {tab('subway', 'Subway', '/subway', 'subway')}
     </nav>
   );
 }

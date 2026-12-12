@@ -408,6 +408,217 @@ html.kb-open .tabbar {
   display: none;
 }
 
+/* Subway tab: the map on top, the line you rode as a strip below. */
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  border: 1.5px solid var(--ink);
+  background: var(--card);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.chip.small {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.bullet {
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex: 0 0 auto;
+  line-height: 1;
+}
+.map-card {
+  position: relative;
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.subway-map {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1.1;
+  max-height: 62vh;
+  touch-action: none;
+  user-select: none;
+  background: var(--card);
+}
+.map-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.map-foot {
+  padding: 8px 10px;
+  border-top: 1.5px solid var(--ink);
+  flex-wrap: wrap;
+}
+.map-key {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.map-key .k-stop {
+  background: var(--ink);
+}
+.map-key .k-pass {
+  border: 2px solid var(--orange);
+  margin-left: 6px;
+}
+.line-chips {
+  gap: 6px;
+}
+.line-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px 4px;
+  min-width: 46px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: transparent;
+}
+.line-chip[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--card);
+}
+.strip {
+  gap: 8px;
+}
+.strip-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.strip-hint.miss {
+  color: var(--orange-text);
+  font-weight: 600;
+}
+.strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.strip-branch {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 10px 0 4px 34px;
+}
+.strip-stop button {
+  position: relative;
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+/* The line itself, drawn through every dot. */
+.strip-stop button::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--line);
+  opacity: 0.35;
+}
+.strip-stop:first-child button::before {
+  top: 50%;
+}
+.strip-stop:last-child button::before {
+  bottom: 50%;
+}
+.strip-stop.pending button::before {
+  opacity: 1;
+}
+.strip-dot {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--card);
+  flex: 0 0 auto;
+}
+.strip-stop.stopped .strip-dot,
+.strip-stop.stop .strip-dot {
+  background: var(--ink);
+}
+.strip-stop.passed .strip-dot,
+.strip-stop.skip .strip-dot {
+  border-color: var(--orange);
+  border-width: 3px;
+}
+.strip-stop.skip .strip-dot {
+  width: 12px;
+  height: 12px;
+  margin-left: 8px;
+}
+.strip-stop button[aria-pressed='true'] .strip-dot {
+  background: var(--orange);
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink);
+}
+.strip-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.strip-stop.none .strip-name {
+  color: var(--muted);
+}
+.strip-stop.pending .strip-name {
+  color: var(--ink);
+  font-weight: 700;
+}
+.strip-stop.skip .strip-name {
+  font-weight: 500;
+}
+.strip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.strip-tag.now {
+  color: var(--orange-text);
+}
+
 /* Atlas sections: patches then trails on a phone; side by side on desktop. */
 .home-lower {
   display: flex;

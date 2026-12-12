@@ -11,7 +11,7 @@ import type { JourneyDB } from '../db/db';
  * The server's order decides conflicts: the last write to reach it wins.
  */
 
-export const SYNCED = ['trails', 'entries', 'legs', 'dismissed', 'settings'] as const;
+export const SYNCED = ['trails', 'entries', 'legs', 'dismissed', 'settings', 'rides'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 export interface RemoteRow {

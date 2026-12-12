@@ -79,7 +79,7 @@ service cloud.firestore {
       match /{table}/{key} {
         allow read: if signedIn() && roleIn(a) != null;
         allow write: if signedIn()
-          && table in ['trails', 'entries', 'legs', 'dismissed', 'settings']
+          && table in ['trails', 'entries', 'legs', 'dismissed', 'settings', 'rides']
           && roleIn(a) in ['owner', 'editor']
           && (request.resource == null || validRow());
 

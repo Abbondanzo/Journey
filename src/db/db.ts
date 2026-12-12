@@ -61,6 +61,22 @@ export interface Leg {
   auto?: 'return';
 }
 
+/** A subway ride: where you got on and off, and every station the train went through. */
+export interface Ride {
+  id: string;
+  /** Line id from the subway data, like "4" or "A". */
+  line: string;
+  from: string;
+  to: string;
+  /** Day of the ride, YYYY-MM-DD. */
+  date: string;
+  /** Every station the train went through, in order, from and to included. */
+  path: string[];
+  /** The stations it stopped at. The rest of path it ran through without stopping. */
+  stopped: string[];
+  createdAt: string;
+}
+
 export interface Setting {
   key: string;
   value: unknown;
@@ -72,6 +88,7 @@ export class JourneyDB extends Dexie {
   legs!: EntityTable<Leg, 'id'>;
   dismissed!: EntityTable<{ fingerprint: string; at: string }, 'fingerprint'>;
   settings!: EntityTable<Setting, 'key'>;
+  rides!: EntityTable<Ride, 'id'>;
 
   constructor(name = 'journey') {
     super(name);
@@ -82,6 +99,7 @@ export class JourneyDB extends Dexie {
       dismissed: 'fingerprint',
       settings: 'key',
     });
+    this.version(2).stores({ rides: 'id, date, line' });
   }
 }
 

@@ -42,6 +42,14 @@ Flighty can export your whole flight history: in Flighty, **Settings → Export 
 
 Pinning a city, stay or visit also counts the distance to get there. If you were somewhere else in the last couple of days, it continues that trip from there and moves the assumed trip home to after the new stop. Otherwise it starts from where you lived at the time, worked out from your saved flights. If nothing is saved yet, type where you set off from (a city, or an airport code like `EWR`). These are straight-line estimates, marked as such; when real flights for the same trip arrive from your calendar or Flighty, they replace the estimates.
 
+## Subway
+
+The Subway tab checks off New York City subway stations as you ride. Pick a line, tap where you got on and where you got off, on the line's strip or on the map, and save. Every station the train stopped at is checked off, and so is every station an express ran through without stopping (the 4 from 86 St to Brooklyn Bridge stops at 5 stations and runs through 10 more). The map shows the whole system with your rides drawn in their line colours; the strip lists the line in order with its branches after it. The count in the header is stations reached out of all of them, with stopped-at and passed-through counted apart.
+
+- **Data.** `src/data/subway.json` comes from the MTA's static GTFS feed (stations, lines, and the stop patterns each line's trains run, most frequent first). Refresh it with `node scripts/subway-data.mjs <unzipped gtfs_subway folder>`. A station is a GTFS parent station, so the count is a little higher than the MTA's 472, which counts some platform pairs as one. Staten Island Railway is left out.
+- **Rides.** `src/subway/subway.ts` uses the line's most frequent pattern that stops at both stations; stations in between that no train of that pattern stops at come from the shortest stopping pattern of any line between each pair of consecutive stops. Two stations on different branches have no single train, so the tab asks for a station on the same branch.
+- **Sync.** Rides live in the `rides` table and sync like trips. Deploy `firestore.rules` before shipping a client with this table, or the server refuses ride writes.
+
 ## How the calendar import works
 
 `src/import/` is a pure, framework-free pipeline (`runImport(events, { existing })`):
@@ -60,7 +68,8 @@ Everything left out is listed on the review screen with the reason (duplicate, c
 
 - `src/import/*.test.ts`, `src/geo/*.test.ts`, `src/google/*.test.ts`: extraction tables (positives and false positives), place resolution, duplicates, cancellations, reschedules, layovers, multi-city and one-way trips, date-line crossings, re-imports.
 - `src/import/properties.test.ts`: property-based tests with fast-check over generated travel histories. The import must be independent of event order, unchanged by copies in other calendars or reworded duplicates, unaffected by everyday events, idempotent after saving, and never propose the same item twice. Run more cases with `VITE_PROPERTY_RUNS=2000 pnpm test`.
-- `src/ui/app.test.tsx`: the import and pin flows end to end against IndexedDB.
+- `src/subway/subway.test.ts`: express pass-through, both directions, branches, strips and progress against the bundled subway data.
+- `src/ui/app.test.tsx`: the import, pin and subway flows end to end against IndexedDB.
 
 ## Accounts and sync
 
@@ -79,4 +88,4 @@ Sharing a single trail (rather than a whole atlas), photos on lists, .ics feeds 
 
 ## Data
 
-Airport and city tables are bundled so lookups work offline; see `src/data/ATTRIBUTION.md`. City data is from GeoNames (CC BY 4.0) via all-the-cities; airport data is from OurAirports (public domain).
+Airport, city and subway tables are bundled so lookups work offline; see `src/data/ATTRIBUTION.md`. City data is from GeoNames (CC BY 4.0) via all-the-cities; airport data is from OurAirports (public domain); subway data is from the MTA's GTFS feed.

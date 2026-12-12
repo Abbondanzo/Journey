@@ -12,6 +12,7 @@ import { JoinScreen } from './ui/Account';
 const ImportFlow = lazy(() => import('./ui/screens/ImportFlow').then((m) => ({ default: m.ImportFlow })));
 const Pin = lazy(() => import('./ui/screens/Pin').then((m) => ({ default: m.Pin })));
 const Settings = lazy(() => import('./ui/screens/Settings').then((m) => ({ default: m.Settings })));
+const Subway = lazy(() => import('./ui/screens/Subway').then((m) => ({ default: m.Subway })));
 
 const loading = <p style={{ padding: 24 }}>Opening your atlas…</p>;
 
@@ -47,6 +48,7 @@ function Screen({ path, j, sourceFactory }: { path: string; j: Journey | undefin
   if (path === '/trails') return <Trails j={j} />;
   if (path === '/patches') return <Patches j={j} />;
   if (path === '/settings') return <Settings j={j} />;
+  if (path === '/subway') return <Subway />;
   const trail = /^\/trail\/(.+)$/.exec(path);
   if (trail) return <TrailView j={j} id={decodeURIComponent(trail[1])} />;
   return <Home j={j} />;

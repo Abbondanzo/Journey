@@ -272,10 +272,10 @@ export async function renameTrail(id: string, name: string) {
 }
 
 export async function exportAll() {
-  const [trails, entries, legs, settings] = await Promise.all([db.trails.toArray(), db.entries.toArray(), db.legs.toArray(), db.settings.toArray()]);
-  return { app: 'journey', version: 2, exportedAt: nowIso(), trails, entries, legs, settings: settings.filter((s) => s.key !== 'googleClientId') };
+  const [trails, entries, legs, settings, rides] = await Promise.all([db.trails.toArray(), db.entries.toArray(), db.legs.toArray(), db.settings.toArray(), db.rides.toArray()]);
+  return { app: 'journey', version: 2, exportedAt: nowIso(), trails, entries, legs, rides, settings: settings.filter((s) => s.key !== 'googleClientId') };
 }
 
 export async function wipeAll() {
-  await Promise.all([db.trails.clear(), db.entries.clear(), db.legs.clear(), db.dismissed.clear(), db.settings.clear()]);
+  await Promise.all([db.trails.clear(), db.entries.clear(), db.legs.clear(), db.dismissed.clear(), db.settings.clear(), db.rides.clear()]);
 }

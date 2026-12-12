@@ -68,8 +68,6 @@ export interface Ride {
   line: string;
   from: string;
   to: string;
-  /** Day of the ride, YYYY-MM-DD. */
-  date: string;
   /** Every station the train went through, in order, from and to included. */
   path: string[];
   /** The stations it stopped at. The rest of path it ran through without stopping. */
@@ -99,7 +97,7 @@ export class JourneyDB extends Dexie {
       dismissed: 'fingerprint',
       settings: 'key',
     });
-    this.version(2).stores({ rides: 'id, date, line' });
+    this.version(2).stores({ rides: 'id, line, createdAt' });
   }
 }
 

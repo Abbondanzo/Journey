@@ -4,11 +4,6 @@ import { db, newId, nowIso, type Ride } from '../../db/db';
 import { BrandRow, Icon, TabBar, TopoHeader } from '../kit';
 import { lineById, lineStrip, loadSubway, progress, ridePath, station, type RidePath, type SubwayData, type SubwayLine, type SubwayProgress } from '../../subway/subway';
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
 /** The Subway tab: a map of every station on top, the line you're riding as a strip below. */
 export function Subway() {
   const [data, setData] = useState<SubwayData>();
@@ -22,7 +17,7 @@ export function Subway() {
       live = false;
     };
   }, []);
-  const rides = useLiveQuery(() => db.rides.orderBy('date').reverse().toArray(), []);
+  const rides = useLiveQuery(() => db.rides.orderBy('createdAt').reverse().toArray(), []);
   if (failed) return <p style={{ padding: 24 }}>The subway map didn't load. Check your connection and open this tab again.</p>;
   if (!data || !rides) return <p style={{ padding: 24 }}>Unfolding the subway map…</p>;
   return <SubwayScreen data={data} rides={rides} />;
@@ -34,7 +29,6 @@ function SubwayScreen({ data, rides }: { data: SubwayData; rides: Ride[] }) {
   const line = lineById(data, lineId) ?? data.lines[0];
   const [from, setFrom] = useState<string>();
   const [to, setTo] = useState<string>();
-  const [date, setDate] = useState(today);
   const [miss, setMiss] = useState(false);
   const pending = from && to ? ridePath(data, line.id, from, to) : undefined;
 
@@ -59,7 +53,7 @@ function SubwayScreen({ data, rides }: { data: SubwayData; rides: Ride[] }) {
   };
   const save = async () => {
     if (!from || !to || !pending) return;
-    await db.rides.add({ id: newId(), line: line.id, from, to, date: date || today(), path: pending.path, stopped: pending.stopped, createdAt: nowIso() });
+    await db.rides.add({ id: newId(), line: line.id, from, to, path: pending.path, stopped: pending.stopped, createdAt: nowIso() });
     setFrom(undefined);
     setTo(undefined);
   };
@@ -101,7 +95,6 @@ function SubwayScreen({ data, rides }: { data: SubwayData; rides: Ride[] }) {
               {pending.stopped.length} stops{pending.path.length > pending.stopped.length ? `, ${pending.path.length - pending.stopped.length} passed through` : ''}
             </span>
           </span>
-          <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Ride date" style={{ width: 132, height: 40 }} />
           <button className="btn small primary" onClick={save}>
             Save ride
           </button>
@@ -205,7 +198,7 @@ function RideList({ data, rides }: { data: SubwayData; rides: Ride[] }) {
                 {name(r.from)} to {name(r.to)}
               </b>
               <span className="muted" style={{ fontSize: 12 }}>
-                {r.date} · {r.stopped.length} stops{r.path.length > r.stopped.length ? `, ${r.path.length - r.stopped.length} passed` : ''}
+                {r.stopped.length} stops{r.path.length > r.stopped.length ? `, ${r.path.length - r.stopped.length} passed` : ''}
               </span>
             </span>
             <button className="icon-btn" aria-label={`Delete ride from ${name(r.from)} to ${name(r.to)}`} onClick={() => db.rides.delete(r.id)}>

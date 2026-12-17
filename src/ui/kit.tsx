@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import type { Patch as PatchData, PatchId } from '../stats/stats';
 import { href } from './router';
+import { StorageLabel } from './Account';
 
 const p = (d: string) => <path d={d} />;
 export const ICON_PATHS = {
@@ -27,6 +28,14 @@ export const ICON_PATHS = {
     <>
       <circle cx="12" cy="12" r="3" />
       {p('M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z')}
+    </>
+  ),
+  subway: (
+    <>
+      <rect x="5" y="3" width="14" height="14" rx="4" />
+      {p('M5 10h14M8.5 21l2-4M15.5 21l-2-4')}
+      <circle cx="9" cy="13.5" r="0.8" />
+      <circle cx="15" cy="13.5" r="0.8" />
     </>
   ),
   pin: (
@@ -70,6 +79,14 @@ export const ICON_PATHS = {
   ),
   moon: p('M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'),
   mountain: p('M3 20l6-12 4 7 3-4 5 9z'),
+  cloud: p('M7 18h10.5a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.34 9.1 4.5 4.5 0 0 0 7 18z'),
+  users: (
+    <>
+      {p('M3 20a6 6 0 0 1 12 0')}
+      <circle cx="9" cy="8" r="3.5" />
+      {p('M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.5a6 6 0 0 1 3 5.5')}
+    </>
+  ),
   home: (
     <>
       {p('M4 11l8-6 8 6v9H4z')}
@@ -174,7 +191,7 @@ export function PatchBadge({ patch, size = 56, rotate = 0 }: { patch: PatchData;
   );
 }
 
-export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 'settings' }) {
+export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 'subway' | 'settings' }) {
   const tab = (key: typeof active, label: string, to: string, icon: IconName) => (
     <a href={href(to)} aria-current={key === active ? 'page' : undefined}>
       <Icon name={icon} size={22} stroke={1.9} />
@@ -191,7 +208,7 @@ export function TabBar({ active }: { active: 'atlas' | 'trails' | 'patches' | 's
         </span>
       </a>
       {tab('patches', 'Patches', '/patches', 'patches')}
-      {tab('settings', 'Settings', '/settings', 'settings')}
+      {tab('subway', 'Subway', '/subway', 'subway')}
     </nav>
   );
 }
@@ -205,8 +222,7 @@ export function BrandRow({ right }: { right?: ReactNode }) {
       </span>
       {right ?? (
         <a href={href('/settings')} className="row" style={{ gap: 6, height: 32, padding: '0 12px', borderRadius: 16, border: '1.5px solid #4A5A44', background: 'rgba(236,231,216,0.08)', fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
-          <Icon name="lock" size={12} stroke={2.4} />
-          Kept on this phone
+          <StorageLabel short />
         </a>
       )}
     </div>

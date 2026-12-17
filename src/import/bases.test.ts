@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runImport } from './pipeline';
 import { ev } from '../test/events';
+import { placeForCity } from '../geo/places';
 import type { ImportResult } from './types';
 
 /** A timed flight, written like a manual calendar entry: "✈️ BOS → LIS". */
@@ -125,5 +126,45 @@ describe('home bases', () => {
     ]);
     expect(origins(r)).toEqual(['Boston', 'Boston', 'Boston']);
     expect(r.trails[0].legs[0].from.iata).toBe('BOS');
+  });
+});
+
+describe('where you said you lived, in whole months', () => {
+  // Boston, then six months in San Jose (Jan–Jun 2018, flying in and out of SJC/SFO), then Boston again.
+  const events = [
+    ...trip('BOS', 'LIS', 'Lisbon, Portugal', '2017-03-01', '2017-03-08'),
+    ...trip('BOS', 'CDG', 'Paris, France', '2017-10-10', '2017-10-15'),
+    // Home to New Jersey for the holidays by car, so no flight, then out to San Jose.
+    fly('EWR', 'SJC', '2018-01-05T19:30', '2018-01-05T23:00'),
+    fly('SFO', 'EWR', '2018-04-20T17:45', '2018-04-21T01:58'),
+    fly('EWR', 'SFO', '2018-04-22T20:00', '2018-04-22T23:15'),
+    fly('SFO', 'BOS', '2018-06-22T22:40', '2018-06-23T07:00'),
+    ...trip('BOS', 'MEX', 'Mexico City, Mexico', '2018-11-01', '2018-11-06'),
+    ...trip('BOS', 'FCO', 'Rome, Italy', '2019-05-01', '2019-05-08'),
+  ];
+  const SJ = placeForCity('San Jose')!;
+  const B = placeForCity('Boston')!;
+  const known = [
+    { place: B, from: '2016-09-01', to: '2017-12-31' },
+    { place: SJ, from: '2018-01-01', to: '2018-06-30' },
+    { place: B, from: '2018-07-01', to: '2020-05-31' },
+  ];
+
+  it('takes the flight inside the first and last month as the move, and keeps your name for the place', () => {
+    const r = runImport(events, { known });
+    expect(names(r)).toContain('To San Jose, Jan ’18');
+    expect(names(r)).toContain('New York, Apr ’18');
+    expect(names(r)).toContain('To Boston, Jun ’18');
+    expect(names(r).filter((n) => n.startsWith('San Francisco'))).toEqual([]);
+    const sj = r.homes.find((h) => h.place.city === 'San Jose')!;
+    expect([sj.from, sj.to]).toEqual(['2018-01-01', '2018-06-30']);
+    expect(r.homes.map((h) => h.place.city)).toEqual(['Boston', 'San Jose', 'Boston']);
+  });
+
+  it("doesn't stretch a home past the month you said you left", () => {
+    // Without Boston from July, the guess after June goes to what comes next, not San Jose.
+    const r = runImport(events, { known: known.slice(0, 2) });
+    const sj = r.homes.find((h) => h.place.city === 'San Jose')!;
+    expect(sj.to <= '2018-06-30').toBe(true);
   });
 });

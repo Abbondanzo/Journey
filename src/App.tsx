@@ -6,11 +6,13 @@ import type { SourceFactory } from './ui/screens/ImportFlow';
 import { Patches, Trails } from './ui/screens/Lists';
 import { TrailView } from './ui/screens/TrailView';
 import { Sidebar, useDesktop } from './ui/Sidebar';
+import { JoinScreen } from './ui/Account';
 
 // Screens that need the airport and city tables load them on demand.
 const ImportFlow = lazy(() => import('./ui/screens/ImportFlow').then((m) => ({ default: m.ImportFlow })));
 const Pin = lazy(() => import('./ui/screens/Pin').then((m) => ({ default: m.Pin })));
 const Settings = lazy(() => import('./ui/screens/Settings').then((m) => ({ default: m.Settings })));
+const Subway = lazy(() => import('./ui/screens/Subway').then((m) => ({ default: m.Subway })));
 
 const loading = <p style={{ padding: 24 }}>Opening your atlas…</p>;
 
@@ -38,12 +40,15 @@ function Routes({ sourceFactory }: { sourceFactory?: SourceFactory }) {
 }
 
 function Screen({ path, j, sourceFactory }: { path: string; j: Journey | undefined; sourceFactory?: SourceFactory }) {
+  const join = /^\/join\/(.+)$/.exec(path);
+  if (join) return <JoinScreen token={decodeURIComponent(join[1])} />;
   if (path === '/import') return <ImportFlow factory={sourceFactory} />;
   if (!j) return loading;
   if (path === '/pin') return <Pin j={j} />;
   if (path === '/trails') return <Trails j={j} />;
   if (path === '/patches') return <Patches j={j} />;
   if (path === '/settings') return <Settings j={j} />;
+  if (path === '/subway') return <Subway />;
   const trail = /^\/trail\/(.+)$/.exec(path);
   if (trail) return <TrailView j={j} id={decodeURIComponent(trail[1])} />;
   return <Home j={j} />;

@@ -103,13 +103,14 @@ describe('calendar import, end to end', () => {
     expect(screen.getByText(/Via Carota/)).toBeInTheDocument();
   });
 
-  it('explains how to fix a missing Google client ID', async () => {
-    const user = userEvent.setup();
+  it('connects Google Calendar through the account sign-in, with no client ID to set up', async () => {
     render(<App />);
     await go('/import');
-    await user.click(await screen.findByRole('button', { name: /connect google calendar/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/client ID/);
-    expect(screen.getByRole('link', { name: /open settings/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /sign in with google to connect/i })).toBeInTheDocument();
+    expect(screen.queryByText(/client ID/i)).toBeNull();
+    await go('/settings');
+    expect(await screen.findByRole('button', { name: /continue with google/i })).toBeInTheDocument();
+    expect(screen.queryByText(/OAuth client ID/i)).toBeNull();
   });
 });
 
@@ -187,5 +188,48 @@ describe('desktop layout', () => {
     expect(within(side).getByRole('link', { name: 'Atlas' })).toHaveAttribute('aria-current', 'page');
     expect(within(side).getByRole('link', { name: /pin a place/i })).toHaveAttribute('href', '#/pin');
     expect(await within(side).findByText('New York')).toBeInTheDocument();
+  });
+});
+
+describe('the subway tab', () => {
+  it('logs a ride by where you got on and off, and checks off the stations along the way', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await go('/subway');
+    expect(await screen.findByRole('heading', { name: /^0 of \d+ stations/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Subway' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(screen.getByRole('button', { name: /^4 train: 0 of/ }));
+    const strip = screen.getByRole('region', { name: '4 train stations' });
+    await user.click(within(strip).getByRole('button', { name: /^86 St/ }));
+    expect(screen.getByText(/Now tap where you got off/)).toBeInTheDocument();
+    await user.click(within(strip).getByRole('button', { name: /^Brooklyn Bridge-City Hall/ }));
+
+    const bar = screen.getByRole('region', { name: 'New ride' });
+    expect(within(bar).getByText(/86 St to Brooklyn Bridge-City Hall/)).toBeInTheDocument();
+    expect(within(bar).getByText('5 stops, 10 passed through')).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: /save ride/i }));
+
+    await waitFor(async () => expect(await db.rides.count()).toBe(1));
+    const [ride] = await db.rides.toArray();
+    expect([ride.line, ride.from, ride.to, ride.stopped.length, ride.path.length]).toEqual(['4', '626', '640', 5, 15]);
+    expect(await screen.findByRole('heading', { name: /^15 of \d+ stations/ })).toBeInTheDocument();
+    expect(screen.getByText(/5 stopped at · 10 passed through · 1 ride/)).toBeInTheDocument();
+
+    const list = screen.getByRole('region', { name: 'Your rides' });
+    await user.click(within(list).getByRole('button', { name: /delete ride/i }));
+    await waitFor(async () => expect(await db.rides.count()).toBe(0));
+  });
+
+  it('says so when no train on the line runs between the two stations', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await go('/subway');
+    await screen.findByRole('heading', { name: /stations/ });
+    const strip = screen.getByRole('region', { name: 'A train stations' });
+    await user.click(within(strip).getByRole('button', { name: /^Ozone Park-Lefferts Blvd/ }));
+    await user.click(within(strip).getByRole('button', { name: /^Far Rockaway-Mott Av/ }));
+    expect(screen.getByText(/No A train runs between those two/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'New ride' })).toBeNull();
   });
 });

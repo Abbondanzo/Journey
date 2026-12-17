@@ -23,16 +23,16 @@ pnpm build        # static site in dist/ (deploy to Cloudflare Pages or any stat
 
 No Google setup is needed to try the importer: **Import from calendar → Try it with a sample calendar** runs the full flow on a built-in messy calendar (duplicates, a cancelled trip, a rescheduled flight, everyday noise).
 
-## Connecting Google Calendar (one-time, ~2 minutes)
+## Connecting Google Calendar
 
-Journey has no backend, so it needs a Google OAuth client ID of your own:
+With accounts on (the deployed site), there's nothing to set up: **Import → Sign in with Google to connect** signs you in and asks for read-only calendar access in the same Google window. Later imports ask Google for a fresh token (they last an hour and stay in memory only). The Firebase project needs the Google Calendar API enabled and the `https://www.googleapis.com/auth/calendar.readonly` scope on its OAuth consent screen. Until Google verifies the app for that scope, people see a "Google hasn't verified this app" screen they can continue past.
+
+A copy of Journey without accounts uses its own OAuth client instead:
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and **enable the Google Calendar API**.
-2. **OAuth consent screen:** choose External, keep it in *Testing*, and add your Google account as a test user. Add the scope `https://www.googleapis.com/auth/calendar.readonly`.
-3. **Credentials → Create credentials → OAuth client ID → Web application.** Under *Authorized JavaScript origins* add `https://abbondanzo.github.io` (and `http://localhost:5173` for local development).
-4. Paste the client ID into **Settings → Google OAuth client ID** in the app. To bake it into the deployed site instead, add it as a repository variable named `GOOGLE_CLIENT_ID` (Settings → Secrets and variables → Actions → Variables); the next deploy picks it up. A client ID is not a secret.
-
-While the consent screen is in Testing, Google asks you to re-approve access about once a week; that's fine for personal use. Publishing for other people requires Google's verification for the calendar scope.
+2. **OAuth consent screen:** choose External, keep it in *Testing*, add your Google account as a test user, and add the calendar.readonly scope.
+3. **Credentials → Create credentials → OAuth client ID → Web application**, with your site under *Authorized JavaScript origins* (and `http://localhost:5173` for development).
+4. Paste the client ID into **Settings → Google OAuth client ID**, or set it as the `GOOGLE_CLIENT_ID` repository variable for the deploy workflow.
 
 ## Flighty
 
@@ -41,6 +41,14 @@ Flighty can export your whole flight history: in Flighty, **Settings → Export 
 ## Pinning a place by hand
 
 Pinning a city, stay or visit also counts the distance to get there. If you were somewhere else in the last couple of days, it continues that trip from there and moves the assumed trip home to after the new stop. Otherwise it starts from where you lived at the time, worked out from your saved flights. If nothing is saved yet, type where you set off from (a city, or an airport code like `EWR`). These are straight-line estimates, marked as such; when real flights for the same trip arrive from your calendar or Flighty, they replace the estimates.
+
+## Subway
+
+The Subway tab checks off New York City subway stations as you ride. Pick a line, tap where you got on and where you got off, on the line's strip or on the map, and save. Every station the train stopped at is checked off, and so is every station an express ran through without stopping (the 4 from 86 St to Brooklyn Bridge stops at 5 stations and runs through 10 more). The map shows the whole system with your rides drawn in their line colours; the strip lists the line in order with its branches after it. The count in the header is stations reached out of all of them, with stopped-at and passed-through counted apart.
+
+- **Data.** `src/data/subway.json` comes from the MTA's static GTFS feed (stations, lines, and the stop patterns each line's trains run, most frequent first). Refresh it with `node scripts/subway-data.mjs <unzipped gtfs_subway folder>`. A station is a GTFS parent station, so the count is a little higher than the MTA's 472, which counts some platform pairs as one. Staten Island Railway is left out.
+- **Rides.** `src/subway/subway.ts` uses the line's most frequent pattern that stops at both stations; stations in between that no train of that pattern stops at come from the shortest stopping pattern of any line between each pair of consecutive stops. Two stations on different branches have no single train, so the tab asks for a station on the same branch.
+- **Sync.** Rides live in the `rides` table and sync like trips. Deploy `firestore.rules` before shipping a client with this table, or the server refuses ride writes.
 
 ## How the calendar import works
 
@@ -60,12 +68,24 @@ Everything left out is listed on the review screen with the reason (duplicate, c
 
 - `src/import/*.test.ts`, `src/geo/*.test.ts`, `src/google/*.test.ts`: extraction tables (positives and false positives), place resolution, duplicates, cancellations, reschedules, layovers, multi-city and one-way trips, date-line crossings, re-imports.
 - `src/import/properties.test.ts`: property-based tests with fast-check over generated travel histories. The import must be independent of event order, unchanged by copies in other calendars or reworded duplicates, unaffected by everyday events, idempotent after saving, and never propose the same item twice. Run more cases with `VITE_PROPERTY_RUNS=2000 pnpm test`.
-- `src/ui/app.test.tsx`: the import and pin flows end to end against IndexedDB.
+- `src/subway/subway.test.ts`: express pass-through, both directions, branches, strips and progress against the bundled subway data.
+- `src/ui/app.test.tsx`: the import, pin and subway flows end to end against IndexedDB.
+
+## Accounts and sync
+
+Optional. With no Firebase project configured, Journey works entirely on the device, as above. With one, people can sign in with Google or GitHub and their trips follow them to every device.
+
+- **Local first, still.** The app only ever reads the database on the device. `src/cloud/sync.ts` pushes each committed local change to Firestore and writes remote changes back, so the app works offline and catches up when it reconnects. Deletes travel as tombstones; the server's order settles conflicts (last write wins).
+- **Atlases.** An atlas is one travel log. Everyone gets their own on first sign-in. The owner can share it with an invite link (Settings → Invite someone); whoever opens it sees who invited them, signs in, and joins. Roles are owner, editor and viewer. Each atlas has its own database on the device, and signing out removes the account's copies from that device.
+- **First sign-in.** Trips already on the device move into the account. If the account already has trips from another device, Journey asks whether to add this device's too.
+- **Rules.** `firestore.rules` enforces who can read and write what, including the invite flow. `src/cloud/cloud.emu.test.ts` checks it, and sync between two people, against the Firebase emulators in CI (`pnpm test:emu` under `firebase emulators:exec`).
+
+To use your own project: create a Firebase project with Firestore and Google sign-in, add your site to Auth's authorized domains, deploy `firestore.rules`, and put the web app's config in `src/cloud/config.ts` (or a `FIREBASE_CONFIG` repository variable for the deploy workflow). GitHub sign-in also needs a GitHub OAuth app whose callback is `https://<project>.firebaseapp.com/__/auth/handler`.
 
 ## Not built yet
 
-Sync and sharing with friends, photos on lists, .ics feeds (Apple / Outlook / TripIt subscriptions) and per-note privacy are designed but not in this version.
+Sharing a single trail (rather than a whole atlas), photos on lists, .ics feeds (Apple / Outlook / TripIt subscriptions) and per-note privacy are designed but not in this version.
 
 ## Data
 
-Airport and city tables are bundled so lookups work offline; see `src/data/ATTRIBUTION.md`. City data is from GeoNames (CC BY 4.0) via all-the-cities; airport data is from OurAirports (public domain).
+Airport, city and subway tables are bundled so lookups work offline; see `src/data/ATTRIBUTION.md`. City data is from GeoNames (CC BY 4.0) via all-the-cities; airport data is from OurAirports (public domain); subway data is from the MTA's GTFS feed.

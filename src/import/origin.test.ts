@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { placeForAirport, placeForCity } from '../geo/places';
-import { suggestOrigin, type SavedEntryLike, type SavedLegLike } from './origin';
+import { homeAt, suggestOrigin, type SavedEntryLike, type SavedLegLike } from './origin';
 
 const P = (c: string) => placeForAirport(c)!;
 let n = 0;
@@ -39,5 +39,15 @@ describe('where a hand-pinned trip starts', () => {
   it('falls back to where you set off last time when nothing is saved', () => {
     expect(suggestOrigin([], [], trips, '2025-09-10', placeForCity('Berlin'), P('EWR'))?.from.iata).toBe('EWR');
     expect(suggestOrigin([], [], trips, '2025-09-10', placeForCity('Berlin'))).toBeUndefined();
+  });
+});
+
+describe('where you live now', () => {
+  it('is never where you changed planes on the way home', () => {
+    const out = [leg('JFK', 'SAN', '2026-03-03'), leg('SAN', 'JFK', '2026-03-08'), leg('JFK', 'DEN', '2026-05-02')];
+    const [first, second] = [leg('DEN', 'ORD', '2026-05-10'), leg('ORD', 'JFK', '2026-05-10')];
+    // Ids are random, so either leg may come first.
+    for (const [a, b] of [['a', 'b'], ['b', 'a']])
+      expect(homeAt([...out, { ...first, id: a }, { ...second, id: b }], [], '2026-05-12')?.iata).toBe('JFK');
   });
 });

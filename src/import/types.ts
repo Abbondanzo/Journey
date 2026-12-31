@@ -123,6 +123,19 @@ export interface ProposedEntry {
   sources: string[];
 }
 
+type SavedPoint = Partial<Place> & { lat: number; lon: number };
+
+/** A saved leg that a later booking replaced: saving the import removes it. */
+export interface ReplacedLeg {
+  fingerprint: string;
+  legId: string;
+  from: SavedPoint;
+  to: SavedPoint;
+  departDate: string;
+  carrier?: string;
+  number?: string;
+}
+
 export interface ProposedTrail {
   key: string;
   name: string;
@@ -134,6 +147,8 @@ export interface ProposedTrail {
   kmEstimated: boolean;
   /** Existing trail this proposal adds to, when a re-import finds new items for it. */
   existingTrailId?: string;
+  /** Legs saved in that trail earlier that this import's legs take the place of. */
+  replaces?: ReplacedLeg[];
 }
 
 export interface ImportResult {
@@ -152,11 +167,14 @@ export interface ExistingIndex {
   dismissed: Set<string>;
   entries: { id: string; kind: 'city' | 'stay' | 'visit'; name: string; start: string; end: string; trailId?: string; fingerprints: string[] }[];
   legs: {
+    id?: string;
     trailId?: string;
     fingerprints: string[];
-    from?: { lat: number; lon: number };
-    to?: { lat: number; lon: number };
+    mode?: LegMode;
+    from?: SavedPoint;
+    to?: SavedPoint;
     departDate?: string;
+    carrier?: string;
     number?: string;
     /** Distance guessed for a hand-pinned place; a real leg replaces it. */
     estimated?: boolean;

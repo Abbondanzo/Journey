@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { addNote, deleteTrail, renameTrail } from '../../db/repo';
 import { countryName } from '../../geo/countries';
 import { daysBetween, rangeLabel, shortDate } from '../../import/dates';
+import { inTravelOrder } from '../../import/order';
 import type { Journey } from '../data';
 import { fmtKm, Icon, TopoHeader } from '../kit';
 import { href, navigate } from '../router';
@@ -9,8 +10,8 @@ import { trailMapPins, trailRoutes } from '../TrailCard';
 import { WorldMap } from '../WorldMap';
 
 type Row =
-  | { type: 'leg'; date: string; id: string; title: string; meta: string; mode: string; order?: number }
-  | { type: 'entry'; date: string; id: string; order?: number };
+  | { type: 'leg'; date: string; id: string; title: string; meta: string; mode: string; order: number }
+  | { type: 'entry'; date: string; id: string; order: number };
 
 export function TrailView({ j, id }: { j: Journey; id: string }) {
   const trail = j.trails.find((t) => t.id === id);
@@ -27,10 +28,11 @@ export function TrailView({ j, id }: { j: Journey; id: string }) {
       </main>
     );
   const entries = j.entries.filter((e) => e.trailIds.includes(id));
-  const legs = j.legs.filter((l) => l.trailId === id).sort((a, b) => a.departDate.localeCompare(b.departDate));
+  const legs = inTravelOrder(j.legs.filter((l) => l.trailId === id));
   const rows: Row[] = [
     ...legs.map((l) => ({
       type: 'leg' as const,
+      order: -1,
       date: l.departDate,
       id: l.id,
       mode: l.mode,
@@ -38,7 +40,7 @@ export function TrailView({ j, id }: { j: Journey; id: string }) {
       meta: `${l.number ? `${l.carrier} ${l.number} · ` : ''}${fmtKm(l.km)} km`,
     })),
     ...entries.map((e) => ({ type: 'entry' as const, date: e.start, id: e.id, order: { city: 0, stay: 1, visit: 2 }[e.kind] })),
-  ].sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'leg' ? -1 : b.type === 'leg' ? 1 : (a.order ?? 0) - (b.order ?? 0)));
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order); // a day's legs first, in the order travelled
   const nights = entries.filter((e) => e.kind === 'stay').reduce((n, s) => n + Math.max(0, daysBetween(s.start, s.end)), 0);
 
   return (

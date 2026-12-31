@@ -23,7 +23,7 @@ export async function existingIndex(): Promise<ExistingIndex> {
   }
   for (const l of legs) {
     l.fingerprints.forEach((f) => idx.fingerprints.add(f));
-    idx.legs.push({ trailId: l.trailId, fingerprints: l.fingerprints, from: l.from, to: l.to, departDate: l.departDate, number: l.number, estimated: l.estimated });
+    idx.legs.push({ id: l.id, trailId: l.trailId, fingerprints: l.fingerprints, mode: l.mode, from: l.from, to: l.to, departDate: l.departDate, carrier: l.carrier, number: l.number, estimated: l.estimated });
   }
   for (const d of dismissed) idx.dismissed.add(d.fingerprint);
   return idx;
@@ -31,7 +31,7 @@ export async function existingIndex(): Promise<ExistingIndex> {
 
 export interface Selection {
   trail: ProposedTrail;
-  /** Fingerprints of the legs and entries the user kept. */
+  /** Fingerprints of the legs and entries the user kept, and of the replaced legs to remove. */
   keep: Set<string>;
 }
 
@@ -39,7 +39,8 @@ export interface Selection {
  * Save the approved part of an import in one transaction. Items the user
  * unticked are remembered as dismissed (when asked) so they never come back.
  */
-export async function saveImport(selections: Selection[], dismissRest: boolean): Promise<{ trails: number; entries: number; legs: number }> {
+export async function saveImport(selections: Selection[], dismissRest: boolean): Promise<{ trails: number; entries: number; legs: number; replaced: number }> {
+  let nReplaced = 0;
   let nTrails = 0;
   let nEntries = 0;
   let nLegs = 0;
@@ -47,14 +48,22 @@ export async function saveImport(selections: Selection[], dismissRest: boolean):
     for (const { trail: t, keep } of selections) {
       const legs = t.legs.filter((l) => keep.has(l.fingerprint));
       const entries = t.entries.filter((e) => keep.has(e.fingerprint));
+      const replaces = (t.replaces ?? []).filter((r) => keep.has(r.fingerprint));
       if (dismissRest) {
-        for (const x of [...t.legs, ...t.entries]) if (!keep.has(x.fingerprint)) await db.dismissed.put({ fingerprint: x.fingerprint, at: nowIso() });
+        for (const x of [...t.legs, ...t.entries, ...(t.replaces ?? [])]) if (!keep.has(x.fingerprint)) await db.dismissed.put({ fingerprint: x.fingerprint, at: nowIso() });
       }
-      if (!legs.length && !entries.length) continue;
       const existing = t.existingTrailId ? await db.trails.get(t.existingTrailId) : undefined;
+      if (!legs.length && !entries.length && !(existing && replaces.length)) continue;
       const trailId = existing?.id ?? newId();
       const km = legs.reduce((n, l) => n + l.km, 0);
       let replacedKm = 0;
+      for (const r of replaces) {
+        const old = await db.legs.get(r.legId);
+        if (!old || old.trailId !== existing?.id) continue;
+        replacedKm += old.km;
+        await db.legs.delete(old.id);
+        nReplaced++;
+      }
       if (existing && legs.length) {
         // Real bookings replace the straight-line guesses made when the place was pinned by hand.
         for (const est of await db.legs.where('trailId').equals(trailId).filter((l) => !!l.estimated).toArray()) {
@@ -116,7 +125,7 @@ export async function saveImport(selections: Selection[], dismissRest: boolean):
       }
     }
   });
-  return { trails: nTrails, entries: nEntries, legs: nLegs };
+  return { trails: nTrails, entries: nEntries, legs: nLegs, replaced: nReplaced };
 }
 
 export interface ManualTravel {

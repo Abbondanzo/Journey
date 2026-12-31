@@ -1,11 +1,11 @@
 import type { Place } from '../geo/places';
-import { rangesOverlap } from './dates';
+import { daysBetween, rangesOverlap } from './dates';
 import { dedupe } from './dedupe';
 import { extract } from './extract';
 import { nameSimilarity } from './text';
 import { buildTrips } from './trips';
 import type { KnownBase } from './bases';
-import type { CalEvent, Candidate, ExistingIndex, ImportResult, LegCandidate, ProposedEntry, ProposedLeg, ProposedTrail, Skipped } from './types';
+import type { CalEvent, Candidate, ExistingIndex, ImportResult, LegCandidate, ProposedEntry, ProposedLeg, ProposedTrail, ReplacedLeg, Skipped } from './types';
 import { haversineKm } from '../geo/geo';
 
 export interface ImportOptions {
@@ -42,20 +42,57 @@ function matchExisting(e: ProposedEntry, existing: ExistingIndex) {
   );
 }
 
+type SavedLeg = ExistingIndex['legs'][number];
+
 /** The same flight saved earlier from another source (other airline code, other wording), or a hand-pinned estimate of it. */
-function matchExistingLeg(l: ProposedLeg, existing: ExistingIndex) {
+function sameAsSaved(l: ProposedLeg, x: SavedLeg) {
   const num = (n?: string) => n?.replace(/^0+(?=\d)/, '');
-  return existing.legs.find(
-    (x) =>
-      !!x.from && !!x.to && x.departDate === l.departDate &&
-      haversineKm(x.from, l.from) <= 100 && haversineKm(x.to, l.to) <= 100 &&
-      (!x.number || !l.number || num(x.number) === num(l.number)),
+  return (
+    !!x.from && !!x.to && x.departDate === l.departDate &&
+    haversineKm(x.from, l.from) <= 100 && haversineKm(x.to, l.to) <= 100 &&
+    (!x.number || !l.number || num(x.number) === num(l.number))
   );
+}
+
+/**
+ * Saved legs of a trip that were rebooked since. Google rewrites a changed flight's event in place, so the
+ * flight you saved (AUS → ATL) is just gone from the calendar and another (SAT → ATL) is there instead.
+ * You can't have flown both, so a saved leg this import no longer has is replaced when:
+ * - another leg that day leaves from or lands at the same place (you take one flight to Atlanta a day),
+ *   along with the rest of that day's old route; or
+ * - the same route is now flown a day or two earlier or later.
+ */
+function replacedLegs(t: ProposedTrail, trailId: string, gone: SavedLeg[], dismissed: Set<string>): ReplacedLeg[] {
+  const now = t.legs.filter((l) => !dismissed.has(l.fingerprint));
+  const near = (a: SavedLeg['from'], b: SavedLeg['from']) => !!a && !!b && haversineKm(a, b) <= 100;
+  // Flighty (three-letter airline codes) records what was flown: a calendar on its own doesn't overrule it.
+  const mayReplace = (l: ProposedLeg, x: SavedLeg) =>
+    l.mode === x.mode && (!/^[A-Z]{3}$/.test(x.carrier ?? '') || l.sources.some((s) => s.startsWith('flighty/')));
+  const old = gone.filter((x) => x.trailId === trailId);
+  const clashes = (x: SavedLeg) => now.some((l) => mayReplace(l, x) && l.departDate === x.departDate && (near(l.from, x.from) || near(l.to, x.to)));
+  const moved = (x: SavedLeg) =>
+    now.some((l) => mayReplace(l, x) && Math.abs(daysBetween(l.departDate, x.departDate!)) <= 2 && near(l.from, x.from) && near(l.to, x.to));
+  const replaced = new Set(old.filter((x) => clashes(x) || moved(x)));
+  // AUS → DFW → JFK rebooked as SAT → ATL → JFK: AUS → DFW goes with the DFW → JFK it connected to.
+  for (let before = -1; before !== replaced.size; ) {
+    before = replaced.size;
+    for (const x of old)
+      if ([...replaced].some((r) => r.mode === x.mode && r.departDate === x.departDate && (near(r.from, x.to) || near(r.to, x.from)))) replaced.add(x);
+  }
+  return old
+    .filter((x) => replaced.has(x) && !dismissed.has(`replaced:${x.id}`))
+    .map((x) => ({ fingerprint: `replaced:${x.id}`, legId: x.id!, from: x.from!, to: x.to!, departDate: x.departDate!, carrier: x.carrier, number: x.number }));
 }
 
 /** Drop anything already stored or dismissed; point proposals at the trail they extend. */
 function filterExisting(trails: ProposedTrail[], existing: ExistingIndex, skipped: Skipped[]): ProposedTrail[] {
   const out: ProposedTrail[] = [];
+  // Real bookings saved earlier that aren't among this import's flights any more.
+  const imported = trails.flatMap((t) => t.legs);
+  const prints = new Set(imported.map((l) => l.fingerprint));
+  const gone = existing.legs.filter(
+    (x) => x.id && x.from && x.to && x.departDate && !x.estimated && !x.fingerprints.some((f) => prints.has(f)) && !imported.some((l) => sameAsSaved(l, x)),
+  );
   for (const t of trails) {
     const trailVotes = new Map<string, number>();
     const vote = (id?: string) => id && trailVotes.set(id, (trailVotes.get(id) ?? 0) + 1);
@@ -65,7 +102,7 @@ function filterExisting(trails: ProposedTrail[], existing: ExistingIndex, skippe
         vote(existing.legs.find((x) => x.fingerprints.includes(l.fingerprint))?.trailId);
         return false;
       }
-      const same = matchExistingLeg(l, existing);
+      const same = existing.legs.find((x) => sameAsSaved(l, x));
       if (same?.estimated) {
         vote(same.trailId); // a hand-pinned guess for this trip: the real leg joins that trail and replaces it
         return true;
@@ -92,9 +129,10 @@ function filterExisting(trails: ProposedTrail[], existing: ExistingIndex, skippe
       }
       return true;
     });
-    if (!legs.length && !entries.some((e) => e.kind !== 'city') && !(entries.length && !trailVotes.size)) continue;
     const existingTrailId = [...trailVotes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
-    out.push({ ...t, legs, entries, existingTrailId });
+    const replaces = existingTrailId ? replacedLegs(t, existingTrailId, gone, existing.dismissed) : [];
+    if (!legs.length && !replaces.length && !entries.some((e) => e.kind !== 'city') && !(entries.length && !trailVotes.size)) continue;
+    out.push({ ...t, legs, entries, existingTrailId, replaces: replaces.length ? replaces : undefined });
   }
   return out;
 }

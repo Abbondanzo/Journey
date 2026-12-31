@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { db } from '../db/db';
 import { SampleCalendarSource } from '../google/sample';
+import { gmail } from '../test/events';
+import type { CalEvent } from '../import/types';
 import type { SourceFactory } from './screens/ImportFlow';
 
 const sample: SourceFactory = () => new SampleCalendarSource();
@@ -91,6 +93,39 @@ describe('calendar import, end to end', () => {
     await runSampleImport(user);
     expect(screen.queryByRole('region', { name: 'Berlin, Jun ’23' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Lisbon, Oct ’26' })).toBeInTheDocument();
+  });
+
+  it('swaps in a rebooked flight home when you import again', async () => {
+    const out = gmail.flight('Denver', 'DL', '100', '2026-05-02T07:00-04:00', '2026-05-02T09:20-06:00', 'New York JFK', { id: 'out' });
+    let calendar: CalEvent[] = [
+      out,
+      gmail.flight('Chicago', 'DL', '200', '2026-05-10T17:00-06:00', '2026-05-10T20:20-05:00', 'Denver DEN', { id: 'b1' }),
+      gmail.flight('New York', 'DL', '300', '2026-05-10T21:30-05:00', '2026-05-11T00:40-04:00', 'Chicago ORD', { id: 'b2' }),
+    ];
+    const factory: SourceFactory = () => Object.assign(new SampleCalendarSource(), { events: async () => calendar });
+    const user = userEvent.setup();
+    render(<App sourceFactory={factory} />);
+    await runSampleImport(user);
+    await user.click(screen.getByRole('button', { name: /save 1 trail/i }));
+    await screen.findByText(/Saved 1 new trail/);
+
+    calendar = [
+      out,
+      gmail.flight('Chicago', 'DL', '201', '2026-05-10T13:00-06:00', '2026-05-10T16:20-05:00', 'Salt Lake City SLC', { id: 'b1' }),
+      gmail.flight('New York', 'DL', '301', '2026-05-10T18:30-05:00', '2026-05-10T21:40-04:00', 'Chicago ORD', { id: 'b2' }),
+    ];
+    await runSampleImport(user);
+    const card = screen.getByRole('region', { name: 'Denver, May ’26' });
+    expect(within(card).getByText(/updates a trail you have/)).toBeInTheDocument();
+    expect(within(card).getByRole('checkbox', { name: /Remove DEN → ORD · DL 200/ })).toBeChecked();
+    expect(within(card).getByRole('checkbox', { name: /Remove ORD → JFK · DL 300/ })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: /save 1 trail/i }));
+    await screen.findByText(/2 legs added, 2 replaced legs removed/);
+
+    const [trail] = await db.trails.toArray();
+    await go(`/trail/${trail.id}`);
+    await screen.findByRole('heading', { name: 'Denver, May ’26' });
+    expect(screen.getAllByText(/^[A-Z]{3} → [A-Z]{3}$/).map((x) => x.textContent)).toEqual(['JFK → DEN', 'SLC → ORD', 'ORD → JFK']);
   });
 
   it('shows what was left out and why', async () => {

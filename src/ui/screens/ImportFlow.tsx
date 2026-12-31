@@ -394,7 +394,7 @@ export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFacto
                               {r.from.iata ?? r.from.city} → {r.to.iata ?? r.to.city}
                               {r.number ? ` · ${r.carrier} ${r.number}` : ''}
                             </s>
-                            <span className="muted"> (replaced by a later change)</span>
+                            <span className="muted"> ({r.cancelled ? 'cancelled' : 'replaced by a later change'})</span>
                           </span>
                           <span className="muted">{r.departDate.slice(5).replace('-', '/')}</span>
                         </label>

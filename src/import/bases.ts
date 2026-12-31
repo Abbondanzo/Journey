@@ -1,4 +1,4 @@
-import { sameMetro, type Place } from '../geo/places';
+import { sameArea, sameMetro, within, type Place } from '../geo/places';
 import { addDays, daysBetween, instant } from './dates';
 import type { LegCandidate, StayCandidate } from './types';
 
@@ -30,6 +30,9 @@ const HOTEL_AT_HOME = 1;
 // somewhere): charge at most a long trip's worth of nights for not being at either end, so a gap can't
 // on its own make home of the one place you were later seen flying out of.
 const MISSING_LEG_AWAY_CAP = 14;
+// Landing in the next city over from home (San Antonio, living in Austin) usually means you drove the rest
+// of the way: a night there says much less about having moved than a night across the country does.
+const AREA_AWAY = 0.25;
 const EDGE_NIGHTS = 30; // assumed nights at home before the first journey (and after the last, if it's a return)
 // Overnight changes of plane run to ~16h; a longer stop with no hotel was likely a day or two at home (just moved, say).
 const CONNECTION_HOURS = 18;
@@ -75,7 +78,7 @@ export interface BaseModel {
 const arrivalOf = (l: LegCandidate) => instant(l.arrive ?? l.arriveDate);
 
 function sleptNear(stays: StayCandidate[], p: Place, fromDate: string, toDate: string) {
-  return stays.some((s) => s.place && sameMetro(s.place, p, 60) && s.checkIn < toDate && s.checkOut > fromDate);
+  return stays.some((s) => s.place && within(s.place, p, 60) && s.checkIn < toDate && s.checkOut > fromDate);
 }
 
 /** Where you live, a stop of more than a few hours means you went home in between. */
@@ -85,9 +88,9 @@ export type IsBase = (p: Place, t: number) => boolean;
 
 /** A change of planes under a day with no hotel is one journey, not two. */
 export function isConnection(a: LegCandidate, b: LegCandidate, stays: StayCandidate[], isBase?: IsBase): boolean {
-  if (!b.from || !sameMetro(a.to, b.from, 100)) return false;
+  if (!b.from || !within(a.to, b.from, 100)) return false;
   // Out and back to where you started (EWR → BOS → EWR) is a day trip, not a change of planes.
-  if (a.from && sameMetro(a.from, b.to, 100)) return false;
+  if (a.from && within(a.from, b.to, 100)) return false;
   if (sleptNear(stays, a.to, a.arriveDate, b.departDate)) return false;
   const timed = !!a.arrive && b.depart.length > 10;
   const atBase = isBase?.(a.to, arrivalOf(a)) ?? false;
@@ -139,7 +142,7 @@ interface Stretch {
 function hotelNights(stays: StayCandidate[], p: Place, from: string, to: string) {
   let n = 0;
   for (const s of stays) {
-    if (!s.place || !sameMetro(s.place, p, 60)) continue;
+    if (!s.place || !within(s.place, p, 60)) continue;
     const a = s.checkIn > from ? s.checkIn : from;
     const b = s.checkOut < to ? s.checkOut : to;
     n += Math.max(0, daysBetween(a, b));
@@ -167,7 +170,15 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
   }
   // You probably end your history at home, but only if it's somewhere you've set off from before:
   // a last flight to somewhere new is as likely a trip still under way (flown out, not back yet).
-  const leftFromBefore = journeys.some((j) => sameMetro(j.from, last.to));
+  // Flying back from a visit isn't setting off, and nor is changing planes there around midnight. (With times
+  // that's a connection already; saved legs only have dates, so the next day may be an hour later.)
+  const leftFromBefore = journeys.some((j, k) => {
+    const prev = journeys[k - 1];
+    if (!sameArea(j.from, last.to)) return false;
+    if (!prev || !sameArea(prev.to, j.from)) return true;
+    const changedPlanes = j.legs[0].depart.length <= 10 && daysBetween(prev.arriveDate, j.departDate) <= 1;
+    return !changedPlanes && !sameArea(prev.from, j.to);
+  });
   stretches.push({ at: last.to, next: last.to, nights: leftFromBefore ? EDGE_NIGHTS : 0, start: last.arrive, end: Infinity, startDate: last.arriveDate, endDate: addDays(last.arriveDate, EDGE_NIGHTS), cameFrom: last.from });
 
   // Candidate bases: every metro you've been in, plus what you told us.
@@ -206,7 +217,7 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
     if (fixed.length) return fixed.some((k) => sameMetro(k.place, c)) ? 0 : 1e6;
     const atHere = sameMetro(c, s.at);
     const atNext = sameMetro(c, s.next);
-    const missingLeg = !sameMetro(s.at, s.next);
+    const missingLeg = !sameArea(s.at, s.next);
     const booked = Math.min(s.nights, hotelNights(stays, s.at, s.startDate, s.endDate));
     const unbooked = s.nights - booked;
     let x: number;
@@ -217,7 +228,8 @@ function modelFor(journeys: Journey[], stays: StayCandidate[], hint: Place | und
       const [h, n] = [homeness(s.at, s), homeness(s.next, s)];
       const shareHere = h + n ? h / (h + n) : 0.5;
       x = (atHere ? 1 - shareHere : shareHere) * Math.min(unbooked, MISSING_LEG_AWAY_CAP) + (atHere ? booked * HOTEL_AT_HOME : 0);
-    } else if (atHere) x = booked * HOTEL_AT_HOME;
+    } else if (atHere || atNext) x = booked * HOTEL_AT_HOME;
+    else if (!missingLeg && sameArea(c, s.at)) x = unbooked * AREA_AWAY + booked * BOOKED_AWAY;
     else if (missingLeg) x = Math.min(unbooked, MISSING_LEG_AWAY_CAP) + booked * BOOKED_AWAY;
     else x = unbooked + booked * BOOKED_AWAY;
     if (hint && sameMetro(c, hint)) x -= 0.01 * Math.max(1, s.nights);

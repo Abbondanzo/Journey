@@ -1,8 +1,9 @@
 import { haversineKm } from '../geo/geo';
-import { countryName, sameMetro, type Place } from '../geo/places';
-import { buildBases, isConnection, type BaseModel, type HomePeriod, type KnownBase } from './bases';
+import { countryName, namesOneAirport, sameArea, sameMetro, within, type Place } from '../geo/places';
+import { buildBases, isConnection, type BaseModel, type HomePeriod, type Journey, type KnownBase } from './bases';
 import { addDays, daysBetween, instant, maxDate, minDate, monthLabel } from './dates';
 import type { Deduped } from './dedupe';
+import { byDeparture } from './order';
 import { nameKey, normalize } from './text';
 import type { LegCandidate, ProposedEntry, ProposedLeg, ProposedTrail, Skipped, StayCandidate, VisitCandidate } from './types';
 
@@ -42,12 +43,27 @@ interface TripBuild {
   end: string;
 }
 
+const sleptAround = (stays: StayCandidate[], p: Place, from: string, to: string) =>
+  stays.some((s) => s.place && within(s.place, p, 60) && s.checkIn <= to && s.checkOut >= from);
+
+/**
+ * Landing in the next city over from home, coming from further away (Austin's San Antonio, when the flight
+ * to Austin was cancelled), is coming home: you'd drive the rest. Unless you had a place to stay there, or
+ * flew on home from there, which makes it a stop.
+ */
+function landsNearHome(j: Journey, next: Journey | undefined, home: Place, stays: StayCandidate[]) {
+  return (
+    sameArea(j.to, home) && !sameArea(j.from, home) && !sleptAround(stays, j.to, j.arriveDate, addDays(j.arriveDate, 1)) &&
+    !(next && sameMetro(next.from, j.to) && sameMetro(next.to, home))
+  );
+}
+
 /**
  * Split journeys into trips: a trip starts when you leave the place you were
  * based, and ends when you arrive somewhere you're based afterwards (home
  * again, or a new home after a move). Connections never start or end a trip.
  */
-function splitTrips(model: BaseModel): TripBuild[] {
+function splitTrips(model: BaseModel, stays: StayCandidate[]): TripBuild[] {
   const trips: TripBuild[] = [];
   let cur: TripBuild | null = null;
   const close = () => {
@@ -65,7 +81,7 @@ function splitTrips(model: BaseModel): TripBuild[] {
     cur.legs.push(...j.legs);
     cur.end = j.arriveDate;
     const baseAfter = model.afterJ(k);
-    if (baseAfter && sameMetro(j.to, baseAfter)) {
+    if (baseAfter && (sameMetro(j.to, baseAfter) || landsNearHome(j, model.journeys[k + 1], baseAfter, stays))) {
       cur.endBase = baseAfter;
       cur.endsAtBase = true;
       close();
@@ -101,22 +117,24 @@ function segmentsFor(t: TripBuild, isBase: BaseModel['isBase']): Segment[] {
   const { legs, stays } = t;
   const segs: Segment[] = [];
   // Setting off from somewhere that isn't home (the way there wasn't tracked): you were there, so it counts.
+  // The next city over from home is just where the flight went from.
   const origin = legs[0]?.from;
-  if (origin && t.startBase && !sameMetro(origin, t.startBase) && !(t.endBase && sameMetro(origin, t.endBase)) && !legs[0].fromInferred) {
+  const fromHome = !!origin && !!t.startBase && (sameMetro(origin, t.startBase) || (sameArea(origin, t.startBase) && !sleptAround(stays, origin, t.start, t.start)));
+  if (origin && t.startBase && !fromHome && !(t.endBase && sameMetro(origin, t.endBase)) && !legs[0].fromInferred) {
     segs.push({ place: origin, start: legs[0].departDate, end: legs[0].departDate });
   }
   legs.forEach((leg, i) => {
     const p = leg.to;
     const isLast = i === legs.length - 1;
     if (t.startBase && sameMetro(p, t.startBase) && (isLast || t.endsAtBase)) return; // back home
-    if (isLast && t.endsAtBase && t.endBase && sameMetro(p, t.endBase)) return; // arrived at a (new) home
+    if (isLast && t.endsAtBase) return; // arrived at a (new) home, or near enough to it
     const next = legs[i + 1];
     if (next && isConnection(leg, next, stays, isBase)) return; // layover
     const seg = { place: p, start: leg.arriveDate, end: next ? next.departDate : maxDate(t.end, leg.arriveDate) };
     // Flew into one city but slept in another nearby (KIX → Kyoto): the stay's city is the destination.
     const during = stays.filter((s) => s.place && s.checkIn <= seg.end && s.checkOut > seg.start);
-    const sleptHere = during.some((s) => sameMetro(s.place!, p, 40));
-    const sleptNearby = during.some((s) => sameMetro(s.place!, p, 150));
+    const sleptHere = during.some((s) => within(s.place!, p, 40));
+    const sleptNearby = during.some((s) => within(s.place!, p, 150));
     if (during.length && !sleptHere && sleptNearby) return;
     segs.push(seg);
   });
@@ -292,11 +310,12 @@ function snapApprox(legs: LegCandidate[], home?: Place): LegCandidate[] {
     if (l.to.iata && !l.toApprox) known.push({ p: l.to, date: l.arriveDate });
   }
   const snap = (p: Place, date: string) => {
+    if (namesOneAirport(p)) return p;
     const near = known
-      .filter((k) => sameMetro(k.p, p, 90))
+      .filter((k) => within(k.p, p, 90))
       .sort((a, b) => Math.abs(daysBetween(a.date, date)) - Math.abs(daysBetween(b.date, date)) || a.p.iata!.localeCompare(b.p.iata!));
     if (near[0]) return near[0].p.iata === p.iata ? p : { ...near[0].p, city: p.city };
-    if (home?.iata && sameMetro(home, p, 90)) return { ...home, city: p.city };
+    if (home?.iata && within(home, p, 90)) return { ...home, city: p.city };
     return p;
   };
   return legs.map((l) => ({
@@ -329,16 +348,15 @@ export function buildTrips(
     const base = firstPass.before(instant(l.depart));
     // Recently arrived somewhere: you left from there. Otherwise, from wherever you lived then.
     const from = gap <= 21 ? prev.to : (base ?? (gap <= MAX_GAP_DAYS ? prev.to : undefined));
-    if (!from || sameMetro(from, l.to, 50)) {
+    if (!from || within(from, l.to, 50)) {
       skipped.push({ summary: `Trip to ${l.to.city}`, date: l.departDate, reason: 'unresolved-place', sources: l.sources });
       continue;
     }
     legs.push({ ...l, from, fromInferred: true });
   }
-  legs.sort((a, b) => instant(a.depart) - instant(b.depart) || a.sources[0].localeCompare(b.sources[0]));
 
-  const model = buildBases(legs, d.stays, hint, known);
-  const builds = mergeDayVisits(splitTrips(model));
+  const model = buildBases(byDeparture(legs), d.stays, hint, known);
+  const builds = mergeDayVisits(splitTrips(model, d.stays));
   const returnsHome = (t: TripBuild) => t.endsAtBase;
 
   // Stays join the flight trip they fall in; the rest form ground trips.
@@ -348,7 +366,7 @@ export function buildTrips(
       (b) => s.checkIn >= addDays(b.start, -1) && s.checkIn <= addDays(b.end, returnsHome(b) ? 1 : MAX_GAP_DAYS) && (s.partial !== 'checkout' || s.checkOut >= b.start),
     );
     // Prefer the trip whose dates contain the stay, then one that flew somewhere near it.
-    const near = (b: TripBuild) => !!s.place && b.legs.some((l) => sameMetro(l.to, s.place!, 150));
+    const near = (b: TripBuild) => !!s.place && b.legs.some((l) => within(l.to, s.place!, 150));
     const inside = (b: TripBuild) => b.start <= s.checkIn && (s.checkIn < b.end || (!returnsHome(b) && s.checkIn <= b.end));
     const t = [...fits].sort((a, b) => Number(inside(b)) - Number(inside(a)) || Number(near(b)) - Number(near(a)) || a.start.localeCompare(b.start))[0];
     if (t) t.stays.push(s);
@@ -384,7 +402,7 @@ export function buildTrips(
       skipped.push({ summary: v.name, date: v.date, reason: 'outside-trip', sources: v.sources });
       continue;
     }
-    const place = v.place && (!placeOn(v.date, t.segments, t.stays) || sameMetro(v.place, placeOn(v.date, t.segments, t.stays)!, 150))
+    const place = v.place && (!placeOn(v.date, t.segments, t.stays) || within(v.place, placeOn(v.date, t.segments, t.stays)!, 150))
       ? v.place
       : placeOn(v.date, t.segments, t.stays) ?? v.place;
     if (!place) {

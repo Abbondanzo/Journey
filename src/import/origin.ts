@@ -1,4 +1,4 @@
-import { sameMetro, type Place } from '../geo/places';
+import { sameMetro, within, type Place } from '../geo/places';
 import { buildBases, type KnownBase } from './bases';
 import { addDays, instant } from './dates';
 import { inTravelOrder } from './order';
@@ -74,7 +74,7 @@ export function suggestOrigin(
     .filter((e) => e.start <= start && e.end >= addDays(start, -2))
     .filter((e) => !home || !sameMetro(placeOf(e), home))
     .sort((a, b) => b.end.localeCompare(a.end) || b.start.localeCompare(a.start) || a.id.localeCompare(b.id))[0];
-  if (prev && !(place && sameMetro(placeOf(prev), place, 50))) {
+  if (prev && !(place && within(placeOf(prev), place, 50))) {
     const trailId = prev.trailIds.find((id) => tripIds.has(id));
     const hadReturn = !!trailId && legs.some((l) => l.trailId === trailId && l.auto === 'return');
     return { from: placeOf(prev), via: 'previous', home, trailId, hadReturn };

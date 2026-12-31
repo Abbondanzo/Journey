@@ -115,6 +115,22 @@ describe('a flight home that was rebooked after it was saved', () => {
     expect((await db.legs.toArray()).map((l) => l.departDate).sort()).toEqual(['2026-05-02', '2026-05-11', '2026-05-11']);
   });
 
+  it('moves the dates of the trip along with a flight home some days earlier, by another route', async () => {
+    await save(await scan(out, ...booked));
+    await save(await scan(out, gmail.flight('Newark', 'UA', '7', '2026-05-06T13:00-06:00', '2026-05-06T18:40-04:00', 'Colorado Springs COS', { id: 'b1' })));
+    expect(await routes()).toEqual(['COS-EWR 7', 'JFK-DEN 100']);
+    expect((await db.trails.toArray()).map((t) => [t.start, t.end])).toEqual([['2026-05-02', '2026-05-06']]);
+    expect((await db.entries.toArray()).map((e) => [e.city, e.start, e.end])).toEqual([['Denver', '2026-05-02', '2026-05-06']]);
+  });
+
+  it('takes out a connection that was cancelled, and leaves the flight before it', async () => {
+    await save(await scan(out, ...booked));
+    const r = await scan(out, booked[0], { ...booked[1], summary: `Canceled: ${booked[1].summary}`, updated: '2026-05-10T00:00:00Z' });
+    expect(r.trails.flatMap((t) => t.replaces ?? [])).toMatchObject([{ number: '300', cancelled: true }]);
+    await save(r);
+    expect(await routes()).toEqual(['DEN-ORD 200', 'JFK-DEN 100']);
+  });
+
   it('leaves saved legs alone when the import just doesn’t include them', async () => {
     await save(await scan(out, ...booked));
     expect((await scan(out)).trails.flatMap((t) => t.replaces ?? [])).toEqual([]);

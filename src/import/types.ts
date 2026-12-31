@@ -125,9 +125,11 @@ export interface ProposedEntry {
 
 type SavedPoint = Partial<Place> & { lat: number; lon: number };
 
-/** A saved leg that a later booking replaced: saving the import removes it. */
+/** A saved leg that a later booking replaced, or that was cancelled: saving the import removes it. */
 export interface ReplacedLeg {
   fingerprint: string;
+  /** The calendar says it was cancelled, and nothing took its place. */
+  cancelled?: boolean;
   legId: string;
   from: SavedPoint;
   to: SavedPoint;
@@ -149,6 +151,8 @@ export interface ProposedTrail {
   existingTrailId?: string;
   /** Legs saved in that trail earlier that this import's legs take the place of. */
   replaces?: ReplacedLeg[];
+  /** Cities saved in that trail whose dates came from those legs, with what they are now. */
+  redated?: { entryId: string; start: string; end: string }[];
 }
 
 export interface ImportResult {
@@ -174,6 +178,7 @@ export interface ExistingIndex {
     from?: SavedPoint;
     to?: SavedPoint;
     departDate?: string;
+    arriveDate?: string;
     carrier?: string;
     number?: string;
     /** Distance guessed for a hand-pinned place; a real leg replaces it. */

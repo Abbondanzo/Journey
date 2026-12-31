@@ -23,7 +23,7 @@ export async function existingIndex(): Promise<ExistingIndex> {
   }
   for (const l of legs) {
     l.fingerprints.forEach((f) => idx.fingerprints.add(f));
-    idx.legs.push({ id: l.id, trailId: l.trailId, fingerprints: l.fingerprints, mode: l.mode, from: l.from, to: l.to, departDate: l.departDate, carrier: l.carrier, number: l.number, estimated: l.estimated });
+    idx.legs.push({ id: l.id, trailId: l.trailId, fingerprints: l.fingerprints, mode: l.mode, from: l.from, to: l.to, departDate: l.departDate, arriveDate: l.arriveDate, carrier: l.carrier, number: l.number, estimated: l.estimated });
   }
   for (const d of dismissed) idx.dismissed.add(d.fingerprint);
   return idx;
@@ -72,9 +72,22 @@ export async function saveImport(selections: Selection[], dismissRest: boolean):
         }
       }
       if (existing) {
+        let start = existing.start && t.start > existing.start ? existing.start : t.start;
+        let end = existing.end && t.end < existing.end ? existing.end : t.end;
+        if (replaces.length) {
+          // The flights moved, so the days they gave the trail and its cities do too.
+          for (const r of t.redated ?? []) {
+            const e = await db.entries.get(r.entryId);
+            if (e?.source === 'calendar' && e.trailIds.includes(trailId)) await db.entries.update(e.id, { start: r.start, end: r.end });
+          }
+          const left = await db.legs.where('trailId').equals(trailId).toArray();
+          const been = await db.entries.filter((e) => e.trailIds.includes(trailId)).toArray();
+          start = [t.start, ...left.map((l) => l.departDate), ...been.map((e) => e.start)].sort()[0];
+          end = [t.end, ...left.map((l) => l.arriveDate), ...been.map((e) => e.end)].sort().pop()!;
+        }
         await db.trails.update(trailId, {
-          start: existing.start && t.start > existing.start ? existing.start : t.start,
-          end: existing.end && t.end < existing.end ? existing.end : t.end,
+          start,
+          end,
           km: existing.km - replacedKm + km,
           kmEstimated: legs.length ? false : existing.kmEstimated,
           updatedAt: nowIso(),

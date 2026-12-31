@@ -1,6 +1,7 @@
-import { sameMetro, type Place } from '../geo/places';
+import { sameMetro, within, type Place } from '../geo/places';
 import { buildBases, type KnownBase } from './bases';
 import { addDays, instant } from './dates';
+import { inTravelOrder } from './order';
 import type { LegCandidate, LegMode, StayCandidate } from './types';
 
 /**
@@ -49,10 +50,8 @@ const placeOf = (e: SavedEntryLike): Place => ({ name: e.city, city: e.city, cou
 export function homeAt(legs: SavedLegLike[], entries: SavedEntryLike[], date: string, fallback?: Place, known: KnownBase[] = []): Place | undefined {
   const said = known.find((k) => k.from <= date && date <= k.to);
   if (said) return said.place;
-  const cands: LegCandidate[] = legs
-    .filter((l) => !l.auto)
-    .map((l) => ({ kind: 'leg' as const, mode: l.mode, from: l.from, to: l.to, depart: l.departDate, departDate: l.departDate, arriveDate: l.arriveDate, sources: [l.id] }))
-    .sort((a, b) => a.departDate.localeCompare(b.departDate) || a.sources[0].localeCompare(b.sources[0]));
+  const cands: LegCandidate[] = inTravelOrder(legs.filter((l) => !l.auto))
+    .map((l) => ({ kind: 'leg' as const, mode: l.mode, from: l.from, to: l.to, depart: l.departDate, departDate: l.departDate, arriveDate: l.arriveDate, sources: [l.id] }));
   if (!cands.length) return fallback;
   const stays: StayCandidate[] = entries
     .filter((e) => e.kind === 'stay')
@@ -75,7 +74,7 @@ export function suggestOrigin(
     .filter((e) => e.start <= start && e.end >= addDays(start, -2))
     .filter((e) => !home || !sameMetro(placeOf(e), home))
     .sort((a, b) => b.end.localeCompare(a.end) || b.start.localeCompare(a.start) || a.id.localeCompare(b.id))[0];
-  if (prev && !(place && sameMetro(placeOf(prev), place, 50))) {
+  if (prev && !(place && within(placeOf(prev), place, 50))) {
     const trailId = prev.trailIds.find((id) => tripIds.has(id));
     const hadReturn = !!trailId && legs.some((l) => l.trailId === trailId && l.auto === 'return');
     return { from: placeOf(prev), via: 'previous', home, trailId, hadReturn };

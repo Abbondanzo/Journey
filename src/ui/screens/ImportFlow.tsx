@@ -40,7 +40,7 @@ const REASONS: Record<SkipReason, string> = {
 const ENTRY_ICON = { city: 'city', stay: 'bed', visit: 'flag' } as const;
 
 function itemsOf(t: ProposedTrail) {
-  return [...t.legs.map((l) => l.fingerprint), ...t.entries.map((e) => e.fingerprint)];
+  return [...t.legs, ...t.entries, ...(t.replaces ?? [])].map((x) => x.fingerprint);
 }
 
 export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFactory }) {
@@ -55,7 +55,7 @@ export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFacto
   const [result, setResult] = useState<ImportResult>();
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [dismissRest, setDismissRest] = useState(true);
-  const [saved, setSaved] = useState<{ trails: number; entries: number; legs: number }>();
+  const [saved, setSaved] = useState<{ trails: number; entries: number; legs: number; replaced: number }>();
   const [busy, setBusy] = useState(false);
   const [flighty, setFlighty] = useState<FlightyFile>();
   const [known, setKnown] = useState<KnownBase[]>([]);
@@ -364,7 +364,7 @@ export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFacto
                       <span style={{ fontWeight: 800, fontSize: 17 }}>{t.name}</span>
                       <span className="muted" style={{ fontSize: 12 }}>
                         {rangeLabel(t.start, t.end)} · {t.km ? `${fmtKm(t.km)} km${t.kmEstimated ? ' (estimated)' : ''}` : 'no distance'}
-                        {t.existingTrailId ? ' · adds to a trail you have' : ''}
+                        {t.existingTrailId ? ` · ${t.replaces ? 'updates' : 'adds to'} a trail you have` : ''}
                       </span>
                     </span>
                   </label>
@@ -380,6 +380,23 @@ export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFacto
                             {l.fromInferred ? <span className="muted"> (origin guessed)</span> : null}
                           </span>
                           <span className="muted">{l.departDate.slice(5).replace('-', '/')}</span>
+                        </label>
+                      </li>
+                    ))}
+                    {t.replaces?.map((r) => (
+                      <li key={r.fingerprint}>
+                        <label className="row" style={{ minHeight: 40, fontSize: 13 }}>
+                          <input type="checkbox" className="check" checked={keep.has(r.fingerprint)} onChange={(e) => toggle([r.fingerprint], e.target.checked)} />
+                          <Icon name="close" size={16} />
+                          <span style={{ flex: 1 }}>
+                            Remove{' '}
+                            <s>
+                              {r.from.iata ?? r.from.city} → {r.to.iata ?? r.to.city}
+                              {r.number ? ` · ${r.carrier} ${r.number}` : ''}
+                            </s>
+                            <span className="muted"> ({r.cancelled ? 'cancelled' : 'replaced by a later change'})</span>
+                          </span>
+                          <span className="muted">{r.departDate.slice(5).replace('-', '/')}</span>
                         </label>
                       </li>
                     ))}
@@ -444,7 +461,8 @@ export function ImportFlow({ factory = defaultFactory }: { factory?: SourceFacto
             Saved {saved?.trails ?? 0} new {saved?.trails === 1 ? 'trail' : 'trails'}
           </h2>
           <span className="muted">
-            {saved?.entries ?? 0} places and {saved?.legs ?? 0} legs added. Run the import again any time: only new trips show up.
+            {saved?.entries ?? 0} places and {saved?.legs ?? 0} legs added
+            {saved?.replaced ? `, ${saved.replaced} replaced ${saved.replaced === 1 ? 'leg' : 'legs'} removed` : ''}. Run the import again any time: only new trips show up.
           </span>
         </div>
         <button className="btn primary" onClick={() => navigate('/')}>

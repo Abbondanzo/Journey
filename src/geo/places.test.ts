@@ -1,4 +1,5 @@
-import { airport, airportCodesIn, cityForAirport, placeForAirport, resolveLocation } from './places';
+import { METROS } from './metros';
+import { airport, airportCodesIn, cityForAirport, placeForAirport, placeForCity, resolveLocation, sameArea, sameMetro } from './places';
 import { haversineKm } from './geo';
 
 describe('airports', () => {
@@ -35,6 +36,32 @@ describe('airports', () => {
     const km = haversineKm(placeForAirport('JFK')!, placeForAirport('LIS')!);
     expect(km).toBeGreaterThan(5300);
     expect(km).toBeLessThan(5500);
+  });
+});
+
+describe('which city an airport is for', () => {
+  const at = (x: string) => placeForAirport(x) ?? placeForCity(x)!;
+
+  it('lists real airports, each in one metro', () => {
+    const codes = METROS.flat();
+    expect(codes.filter((c) => !airport(c))).toEqual([]);
+    expect(new Set(codes).size).toBe(codes.length);
+  });
+
+  it.each([['JFK', 'EWR'], ['LGA', 'EWR'], ['SFO', 'San Jose'], ['STN', 'LGW'], ['DCA', 'BWI'], ['KIX', 'ITM'], ['BOS', 'Boston'], ['LIS', 'Lisbon'], ['BSL', 'Basel']])('%s and %s are one city', (a, b) => {
+    expect(sameMetro(at(a), at(b))).toBe(true);
+    expect(sameMetro(at(b), at(a))).toBe(true);
+    expect(sameArea(at(a), at(b))).toBe(true);
+  });
+
+  it.each([['CGN', 'DUS'], ['EDI', 'GLA'], ['MAN', 'LPL'], ['BSL', 'ZRH'], ['SAN', 'TIJ'], ['AUS', 'SAT'], ['EWR', 'PHL'], ['Edinburgh', 'GLA']])('%s and %s are close, but two cities', (a, b) => {
+    expect(sameMetro(at(a), at(b))).toBe(false);
+    expect(sameMetro(at(b), at(a))).toBe(false);
+  });
+
+  it('knows which other cities you’d drive home from: those nearby in the same state', () => {
+    for (const [a, b] of [['AUS', 'SAT'], ['EWR', 'ALB'], ['MCO', 'TPA'], ['SFO', 'SMF']]) expect(sameArea(at(a), at(b)), `${a} ${b}`).toBe(true);
+    for (const [a, b] of [['SFO', 'LAX'], ['EWR', 'PHL'], ['SAN', 'TIJ'], ['AUS', 'ELP'], ['BOS', 'JFK']]) expect(sameArea(at(a), at(b)), `${a} ${b}`).toBe(false);
   });
 });
 

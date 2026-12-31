@@ -1,4 +1,6 @@
 import { haversineKm } from '../geo/geo';
+import { resolveConflicts } from './conflicts';
+import { byDeparture } from './order';
 import { addDays, daysBetween, instant, maxDate, minDate, rangesOverlap } from './dates';
 import { nameKey, nameSimilarity } from './text';
 import type { Candidate, LegCandidate, Skipped, StayCandidate, VisitCandidate } from './types';
@@ -88,37 +90,6 @@ function mergeLegs(ls: LegCandidate[]): LegCandidate {
   base.sources = uniq(ls.flatMap((l) => l.sources));
   base.updated = ls.map((l) => l.updated ?? '').sort().pop() || undefined;
   return base;
-}
-
-/**
- * Flying A → B twice in a row, a day or two apart, without ever leaving B in between, can't happen:
- * one was missed, rebooked or only followed.
- * - Two different flights on the same day: you were rebooked onto the later one after missing or losing
- *   the first (a late inbound, a cancellation). The original booking often still carries the record
- *   locator, so the later flight wins.
- * - Otherwise (the same flight on the next day, typically one you only tracked): keep the one you booked,
- *   or else the later one.
- */
-function dropImpossibleRepeats(legs: LegCandidate[], skipped: Skipped[]): LegCandidate[] {
-  const sorted = [...legs].sort((a, b) => instant(a.depart) - instant(b.depart) || a.sources[0].localeCompare(b.sources[0]));
-  const out: LegCandidate[] = [];
-  for (const l of sorted) {
-    const prev = out[out.length - 1];
-    const repeat =
-      prev && prev.mode === l.mode && prev.from && l.from &&
-      placeClose(prev.from, l.from, 100) && placeClose(prev.to, l.to, 100) &&
-      instant(l.depart) - instant(prev.depart) <= 48 * 3600_000;
-    if (!repeat) {
-      out.push(l);
-      continue;
-    }
-    const rebookedSameDay = prev.departDate === l.departDate && (prev.carrier ?? '') + (prev.number ?? '') !== (l.carrier ?? '') + (l.number ?? '');
-    const keepPrev = !rebookedSameDay && !!prev.booked && !l.booked;
-    const [kept, dropped] = keepPrev ? [prev, l] : [l, prev];
-    out[out.length - 1] = kept;
-    skipped.push({ summary: legLabel(dropped), date: dropped.departDate, reason: 'rescheduled', sources: dropped.sources });
-  }
-  return out;
 }
 
 // ---------- stays ----------
@@ -215,6 +186,8 @@ function dropRescheduled<T extends Candidate>(items: T[], sameBooking: (a: T, b:
 }
 
 export interface Deduped {
+  /** Legs the calendar says were cancelled, with nothing re-made in their place. */
+  cancelled?: LegCandidate[];
   legs: LegCandidate[];
   stays: StayCandidate[];
   visits: VisitCandidate[];
@@ -233,7 +206,10 @@ export function dedupe(cands: Candidate[], skipped: Skipped[]): Deduped {
   };
 
   // Legs
-  let legGroups = applyCancellations(groups(legsIn, sameLeg), legLabel, (l) => l.departDate, skipped);
+  const allLegs = groups(legsIn, sameLeg);
+  const legGroups = applyCancellations(allLegs, legLabel, (l) => l.departDate, skipped);
+  const alive = new Set(legGroups.flat());
+  const cancelled = allLegs.filter((g) => !g.some((l) => alive.has(l))).map(mergeLegs);
   let legs = legGroups.map((g) => {
     const m = mergeLegs(g);
     noteDupes(g, legLabel(m), m.departDate);
@@ -249,7 +225,9 @@ export function dedupe(cands: Candidate[], skipped: Skipped[]): Deduped {
     skipped,
   );
 
-  legs = dropImpossibleRepeats(legs, skipped);
+  const { kept, dropped } = resolveConflicts(legs);
+  for (const l of dropped) skipped.push({ summary: legLabel(l), date: l.departDate, reason: 'rescheduled', sources: l.sources });
+  legs = kept;
 
   // Stays
   const stayGroups = applyCancellations(groups(staysIn, sameStay), (s) => `Stay at ${s.name}`, (s) => s.checkIn, skipped);
@@ -276,10 +254,10 @@ export function dedupe(cands: Candidate[], skipped: Skipped[]): Deduped {
     return m;
   });
 
-  legs.sort((a, b) => instant(a.depart) - instant(b.depart) || a.sources[0].localeCompare(b.sources[0]));
+  legs = byDeparture(legs);
   stays.sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.name.localeCompare(b.name));
   visits.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
-  return { legs, stays, visits };
+  return { legs, stays, visits, cancelled };
 }
 
 export { addDays, maxDate, minDate };

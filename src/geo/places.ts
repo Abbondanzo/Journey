@@ -1,7 +1,9 @@
 import airportsRaw from '../data/airports.json';
 import citiesRaw from '../data/cities.json';
+import regionsRaw from '../data/regions.json';
 import { allCountries, continentOf, countryName } from './countries';
 import { haversineKm, type LatLon } from './geo';
+import { METROS } from './metros';
 import { normalize } from '../import/text';
 
 /** A resolved place: always has coordinates and a city. */
@@ -215,8 +217,91 @@ export function resolveLocation(text: string | undefined): Place | undefined {
   return undefined;
 }
 
-export function sameMetro(a: LatLon, b: LatLon, km = 100): boolean {
+/** Within this many kilometres of each other. For "is it the same city?", use `sameMetro`. */
+export function within(a: LatLon, b: LatLon, km: number): boolean {
   return haversineKm(a, b) <= km;
+}
+
+// ---------- which city, and which state, an airport or a city belongs to ----------
+
+type Spot = LatLon & { iata?: string; country?: string };
+
+const metroOfAirport = new Map<string, string>();
+for (const codes of METROS) for (const c of codes) metroOfAirport.set(c, codes[0]);
+const regionOfAirport = new Map<string, string>();
+for (const [country, regions] of Object.entries(regionsRaw as Record<string, Record<string, string>>))
+  for (const [region, codes] of Object.entries(regions)) for (const c of codes.match(/.{3}/g) ?? []) regionOfAirport.set(c, `${country}:${region}`);
+
+/** The nearest airport for a place that isn't one ("San Jose"), so it can be looked up like one. */
+const nearestCache = new Map<string, Airport | undefined>();
+function airportOf(p: Spot, eligible: (iata: string) => boolean, tag: string): Airport | undefined {
+  const own = p.iata ? airports.get(p.iata) : undefined;
+  if (own) return own;
+  const key = `${tag}:${p.lat},${p.lon},${p.country ?? ''}`;
+  if (!nearestCache.has(key)) {
+    let best: Airport | undefined;
+    let bestKm = 60;
+    for (const a of airports.values()) {
+      if ((p.country && a.country !== p.country) || !eligible(a.iata)) continue;
+      const d = haversineKm(p, a);
+      if (d <= bestKm) [best, bestKm] = [a, d];
+    }
+    nearestCache.set(key, best);
+  }
+  return nearestCache.get(key);
+}
+
+const servesCache = new Map<string, string>();
+/** "New York:US" for JFK, LGA and EWR alike. */
+function cityServedBy(a: Airport): string {
+  let c = servesCache.get(a.iata);
+  if (!c) servesCache.set(a.iata, (c = `${cityForAirport(a).name}:${a.country}`));
+  return c;
+}
+
+/**
+ * The same city, as far as where you live or where you went is concerned: JFK, LGA and EWR are all New York.
+ * Decided by which city an airport serves, not by how close the two are.
+ */
+export function sameMetro(a: Spot, b: Spot): boolean {
+  if (a.iata && a.iata === b.iata) return true;
+  const km = haversineKm(a, b);
+  if (km > 150) return false;
+  const [x, y] = [a, b].map((p) => airportOf(p, (c) => metroOfAirport.has(c), 'metro'));
+  const [ma, mb] = [x && metroOfAirport.get(x.iata), y && metroOfAirport.get(y.iata)];
+  if (ma && mb) return ma === mb;
+  if (a.iata && b.iata && x && y && cityServedBy(x) === cityServedBy(y)) return true;
+  // A city and an airport, or two small airports: only if they're practically next to each other.
+  return km <= (a.iata && b.iata ? 25 : a.country && b.country && a.country !== b.country ? 20 : 50);
+}
+
+/** "Newark" or "San Jose" can only be that airport, though it serves a bigger city that has others ("New York"). */
+export function namesOneAirport(p: Place): boolean {
+  const lead = p.iata && metroOfAirport.get(p.iata);
+  return !!lead && lead !== p.iata && normalize(p.city) !== normalize(cityForAirport(airports.get(lead)!).name);
+}
+
+/** The states a place's city has airports in (New York: New York and New Jersey). */
+function regionsOf(p: Spot): string[] {
+  const a = airportOf(p, (c) => regionOfAirport.has(c), 'region');
+  if (!a) return [];
+  const metro = metroOfAirport.get(a.iata);
+  const codes = metro ? METROS.find((m) => m[0] === metro)! : [a.iata];
+  return codes.map((c) => regionOfAirport.get(c)).filter((r) => r !== undefined);
+}
+
+/** As far as people drive to or from another airport when plans change. San Antonio to Austin is 110 km, San Francisco to Los Angeles 540. */
+const DRIVE_KM = 250;
+
+/**
+ * The same city, or somewhere else in its state you'd reach by road (Austin and San Antonio). Flying into
+ * one and out of the other isn't a missing flight, and landing at one is a way home to the other.
+ */
+export function sameArea(a: Spot, b: Spot): boolean {
+  if (sameMetro(a, b)) return true;
+  if (haversineKm(a, b) > DRIVE_KM) return false;
+  const here = regionsOf(a);
+  return regionsOf(b).some((r) => here.includes(r));
 }
 
 /** City autocomplete: prefix matches first, biggest cities first. */
